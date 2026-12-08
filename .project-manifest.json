@@ -1,0 +1,293 @@
+{
+  "name": "Fusion Ledger",
+  "project_shape": "library",
+  "modules": [
+    {
+      "id": "api",
+      "responsibility": "导出库的公共接口",
+      "paths": [
+        "fusionledger/__init__.py"
+      ]
+    },
+    {
+      "id": "state",
+      "responsibility": "维护状态、时间与正定协方差",
+      "paths": [
+        "fusionledger/timebase.py",
+        "fusionledger/state.py",
+        "fusionledger/uncertainty.py"
+      ]
+    },
+    {
+      "id": "linear",
+      "responsibility": "固定二维矩阵运算和协方差求解",
+      "paths": [
+        "fusionledger/vector2.py",
+        "fusionledger/matrix2.py",
+        "fusionledger/solvable.py"
+      ]
+    },
+    {
+      "id": "motion",
+      "responsibility": "按实际时间传播状态和过程噪声",
+      "paths": [
+        "fusionledger/motion.py",
+        "fusionledger/transition.py",
+        "fusionledger/noise.py",
+        "fusionledger/predict.py"
+      ]
+    },
+    {
+      "id": "catalog",
+      "responsibility": "描述测量模型和观测次序",
+      "paths": [
+        "fusionledger/sensor.py",
+        "fusionledger/event.py",
+        "fusionledger/registry.py",
+        "fusionledger/ordering.py"
+      ]
+    },
+    {
+      "id": "filter",
+      "responsibility": "计算创新并根据门限更新后验",
+      "paths": [
+        "fusionledger/innovation.py",
+        "fusionledger/gate.py",
+        "fusionledger/correction.py",
+        "fusionledger/frame.py",
+        "fusionledger/assimilate.py"
+      ]
+    },
+    {
+      "id": "revision",
+      "responsibility": "整理修订、重放并发布版本",
+      "paths": [
+        "fusionledger/ledger_edit.py",
+        "fusionledger/replay.py",
+        "fusionledger/journal.py",
+        "fusionledger/revision.py",
+        "fusionledger/reconciliation.py"
+      ]
+    },
+    {
+      "id": "smoothing",
+      "responsibility": "反向校准与折叠同时间戳轨迹",
+      "paths": [
+        "fusionledger/backstep.py",
+        "fusionledger/smoother.py",
+        "fusionledger/series.py"
+      ]
+    },
+    {
+      "id": "review",
+      "responsibility": "输出可信区间、评分和事件门控统计",
+      "paths": [
+        "fusionledger/interval.py",
+        "fusionledger/forecast.py",
+        "fusionledger/score.py",
+        "fusionledger/diagnostics.py"
+      ]
+    }
+  ],
+  "workflows": [
+    {
+      "id": "predict",
+      "name": "状态传播",
+      "entry": "predict",
+      "module_ids": [
+        "state",
+        "linear",
+        "motion"
+      ],
+      "steps": [
+        "按秒计算运动量和过程噪声",
+        "两秒传播给出解析均值与方差"
+      ],
+      "success": "两秒传播给出解析均值与方差",
+      "failure": "负时间预测拒绝",
+      "tension": "无新测量时均值和协方差仍要变化",
+      "verification": "python3 -B -m examples predict"
+    },
+    {
+      "id": "assimilate",
+      "name": "测量更新",
+      "entry": "Journal.edit",
+      "module_ids": [
+        "state",
+        "catalog",
+        "filter",
+        "revision",
+        "motion"
+      ],
+      "steps": [
+        "预测后计算创新并更新状态",
+        "同刻测量得到预期后验"
+      ],
+      "success": "同刻测量得到预期后验",
+      "failure": "异常测量参数拒绝",
+      "tension": "相同残差对应的权重取决于状态与传感器双重不确定性",
+      "verification": "python3 -B -m examples assimilate"
+    },
+    {
+      "id": "coincident",
+      "name": "同刻顺序",
+      "entry": "Journal.edit + smoothed_bands",
+      "module_ids": [
+        "catalog",
+        "filter",
+        "revision",
+        "smoothing"
+      ],
+      "steps": [
+        "按优先级依次更新并折叠时间",
+        "轨迹对同刻测量只输出末态"
+      ],
+      "success": "轨迹对同刻测量只输出末态",
+      "failure": "未注册传感器拒绝",
+      "tension": "多个同刻测量共用时间但门控观察的后验不同",
+      "verification": "python3 -B -m examples coincident"
+    },
+    {
+      "id": "gate",
+      "name": "离群门控",
+      "entry": "Journal.edit + gate_counts",
+      "module_ids": [
+        "motion",
+        "filter",
+        "revision",
+        "review"
+      ],
+      "steps": [
+        "比较标准化创新并保留离群证据",
+        "拒绝的测量没有改变预测状态"
+      ],
+      "success": "拒绝的测量没有改变预测状态",
+      "failure": "门限非法时创建失败",
+      "tension": "门控丢弃测量但预测时钟必须前进",
+      "verification": "python3 -B -m examples gate"
+    },
+    {
+      "id": "late",
+      "name": "迟到重放",
+      "entry": "Journal.edit",
+      "module_ids": [
+        "catalog",
+        "filter",
+        "motion",
+        "revision"
+      ],
+      "steps": [
+        "插入历史测量再重放后续",
+        "轨迹与按时到达的全集一致"
+      ],
+      "success": "轨迹与按时到达的全集一致",
+      "failure": "早于初始状态的输入拒绝",
+      "tension": "补写可能改变历史后续的门控决策",
+      "verification": "python3 -B -m examples late"
+    },
+    {
+      "id": "rollback",
+      "name": "失败回滚",
+      "entry": "Journal.edit",
+      "module_ids": [
+        "state",
+        "catalog",
+        "revision"
+      ],
+      "steps": [
+        "评估整次修订再发布",
+        "未知传感器的混合修订维持旧版本"
+      ],
+      "success": "未知传感器的混合修订维持旧版本",
+      "failure": "删除未知键拒绝",
+      "tension": "删除和插入在同一次变更中须一起成功或失败",
+      "verification": "python3 -B -m examples rollback"
+    },
+    {
+      "id": "smooth",
+      "name": "固定区间平滑",
+      "entry": "smooth",
+      "module_ids": [
+        "linear",
+        "filter",
+        "revision",
+        "smoothing"
+      ],
+      "steps": [
+        "从末态向前折返估计",
+        "后续观测调整早期位置和方差"
+      ],
+      "success": "后续观测调整早期位置和方差",
+      "failure": "非法数值不可伪装成轨迹",
+      "tension": "回看估计和实时后验使用的信息不同",
+      "verification": "python3 -B -m examples smooth"
+    },
+    {
+      "id": "forecast",
+      "name": "区间预测",
+      "entry": "forecast",
+      "module_ids": [
+        "state",
+        "motion",
+        "revision",
+        "review"
+      ],
+      "steps": [
+        "从已发布版本预测多个时间",
+        "方差扩大且版本未改变"
+      ],
+      "success": "方差扩大且版本未改变",
+      "failure": "早于版本尖端的预测拒绝",
+      "tension": "不同时距均应以同一声明后的状态为起点",
+      "verification": "python3 -B -m examples forecast"
+    },
+    {
+      "id": "score",
+      "name": "轨迹评分",
+      "entry": "score + smoothed_bands",
+      "module_ids": [
+        "state",
+        "smoothing",
+        "review"
+      ],
+      "steps": [
+        "按共有时间匹配参考与区间",
+        "得到覆盖率和误差"
+      ],
+      "success": "得到覆盖率和误差",
+      "failure": "无匹配时间拒绝",
+      "tension": "单靠点预测的误差无法反映区间校准",
+      "verification": "python3 -B -m examples score"
+    },
+    {
+      "id": "reconcile",
+      "name": "版本差异",
+      "entry": "compare_revisions",
+      "module_ids": [
+        "catalog",
+        "filter",
+        "revision"
+      ],
+      "steps": [
+        "删除测量后比对整个历史",
+        "列出移除和后续受影响的键"
+      ],
+      "success": "列出移除和后续受影响的键",
+      "failure": "非法更新不改变版本",
+      "tension": "事件文本无变化时其滤波证据也可能变化",
+      "verification": "python3 -B -m examples reconcile"
+    }
+  ],
+  "complexity": {
+    "mechanisms": [
+      "维护状态、时间与正定协方差",
+      "固定二维矩阵运算和协方差求解",
+      "按实际时间传播状态和过程噪声",
+      "描述测量模型和观测次序",
+      "计算创新并根据门限更新后验",
+      "整理修订、重放并发布版本",
+      "反向校准与折叠同时间戳轨迹",
+      "输出可信区间、评分和事件门控统计"
+    ]
+  }
+}

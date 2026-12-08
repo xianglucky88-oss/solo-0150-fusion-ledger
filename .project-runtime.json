@@ -1,0 +1,52 @@
+{
+  "language": "Python 3.11.2",
+  "platform": "Linux",
+  "project_shape": "library",
+  "source_extensions": [
+    ".py"
+  ],
+  "testing": "deferred",
+  "build_command": "python3 -m compileall -q fusionledger examples",
+  "workflow_checks": [
+    {
+      "workflow_id": "predict",
+      "command": "python3 -B -m examples predict"
+    },
+    {
+      "workflow_id": "assimilate",
+      "command": "python3 -B -m examples assimilate"
+    },
+    {
+      "workflow_id": "coincident",
+      "command": "python3 -B -m examples coincident"
+    },
+    {
+      "workflow_id": "gate",
+      "command": "python3 -B -m examples gate"
+    },
+    {
+      "workflow_id": "late",
+      "command": "python3 -B -m examples late"
+    },
+    {
+      "workflow_id": "rollback",
+      "command": "python3 -B -m examples rollback"
+    },
+    {
+      "workflow_id": "smooth",
+      "command": "python3 -B -m examples smooth"
+    },
+    {
+      "workflow_id": "forecast",
+      "command": "python3 -B -m examples forecast"
+    },
+    {
+      "workflow_id": "score",
+      "command": "python3 -B -m examples score"
+    },
+    {
+      "workflow_id": "reconcile",
+      "command": "python3 -B -m examples reconcile"
+    }
+  ]
+}
