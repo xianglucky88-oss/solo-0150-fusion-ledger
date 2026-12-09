@@ -13,6 +13,8 @@
 | 固定二维矩阵运算和协方差求解 | `vector2`, `matrix2`, `solvable` |
 | 按实际时间传播状态和过程噪声 | `motion`, `transition`, `noise`, `predict` |
 | 描述测量模型和观测次序 | `sensor`, `event`, `registry`, `ordering` |
+| 零偏先验、读数记录与登记归一化 | `bias` |
+| 轨迹与固定零偏的联合高斯更新 | `biasfilter` |
 | 计算创新并根据门限更新后验 | `innovation`, `gate`, `correction`, `frame`, `assimilate` |
 | 整理修订、重放并发布版本 | `ledger_edit`, `replay`, `journal`, `revision`, `reconciliation` |
 | 反向校准与折叠同时间戳轨迹 | `backstep`, `smoother`, `series` |
@@ -59,6 +61,10 @@
 ### 版本差异
 
 从 `compare_revisions` 进入。列出移除和后续受影响的键。非法更新不改变版本。事件文本无变化时其滤波证据也可能变化。
+
+### 零偏登记与回查
+
+从 `Sensor(..., bias=Bias(estimate, variance))`、`Journal(..., biases={name: Bias(...)})` 或 `Journal.register_bias` 进入。每个待校准传感器在整趟会话中有一个固定未知零偏，初始零偏服从登记的正态分布；各传感器初始零偏相互独立且独立于初始轨迹，读数噪声仍相互独立。联合状态为二维轨迹加每个登记传感器一个标量零偏，按实际时间传播轨迹（零偏不变，互协方差随转移传播），标量高斯更新使用完整创新方差（轨迹方差、零偏方差及互协方差）与 Joseph 协方差形式。普通门限不变，门限能量因此反映读数当时的轨迹与零偏不确定性。每条 `Frame` 携带该读数传感器当时的 `BiasEstimate`（估计与方差/标准差），可经 `Journal.reading(key)`、`Revision.reading(key)`、`Revision.frame(key)` 查看采纳结论。门控拒绝的读数使后验等于预测，零偏不获得证据。后续采纳的参考读数经既有固定区间平滑修正历史位置与不确定性；已发布 `Revision` 及其帧记录不可变，旧版本的采纳结论与当时零偏估计仍可回查，`Journal.revisions` 保留全部版本。没有任何零偏登记的会话走原二维重放路径，数值结果保持不变。
 
 ## 支持范围
 

@@ -1,6 +1,6 @@
 from math import isclose
 
-from fusionledger import Covariance, Journal, Measurement, Motion, Sensor, State
+from fusionledger import Bias, Covariance, Journal, Measurement, Motion, Sensor, State
 from fusionledger.diagnostics import gate_counts
 from fusionledger.forecast import forecast as predict_bands
 from fusionledger.predict import predict as predict_state
@@ -104,3 +104,57 @@ def reconcile():
     assert compare_revisions(before,after) == ('early','late')
     assert journal.edit([late]) is after
     return {'changed': compare_revisions(before,after), 'active': after.frames[0].event.key}
+
+
+def bias():
+    """Registered zero-bias priors, per-reading bias records and history."""
+    motion = Motion(0.0)
+    initial = State(0, 0, 0, Covariance(1, 0, 1))
+
+    # An uncertain registered bias widens the gate innovation (trajectory and
+    # bias uncertainty together): a wild reading is admitted as bias evidence.
+    uncertain = Journal(initial, motion,
+                        [Sensor('track', 1, 0, 0.25, bias=Bias(0.0, 100.0))])
+    wild = uncertain.edit([Measurement('wild', 1000, 'track', 10.0)]).frames[0]
+    assert wild.accepted
+    assert isclose(wild.info.variance, 102.25)
+    assert isclose(wild.bias.estimate, 1000 / 102.25, rel_tol=1e-12)
+    assert isclose(wild.bias.variance, 100 - 10000 / 102.25, rel_tol=1e-12)
+
+    # A confident zero-bias prior keeps the ordinary gate strict: rejection
+    # leaves the trajectory and the recorded bias prior untouched.
+    strict = Journal(initial, motion,
+                     [Sensor('track', 1, 0, 0.25, bias=Bias(0.0, 0.01))])
+    fault = strict.edit([Measurement('fault', 1000, 'track', 10.0)]).frames[0]
+    assert not fault.accepted and fault.posterior == fault.predicted
+    assert fault.bias.estimate == 0.0 and isclose(fault.bias.variance, 0.01)
+
+    # One biased tracker plus a calibration-free reference.  The later adopted
+    # reference corrects the historical trajectory through smoothing, while
+    # the revision-1 reading record keeps its original conclusion and bias.
+    journal = Journal(initial, motion, [
+        Sensor('track', 1, 0, 0.25, bias=Bias(0.0, 4.0)),
+        Sensor('reference', 1, 0, 0.01, priority=1),
+    ])
+    first_revision = journal.edit([Measurement('track-1', 1000, 'track', 2.0)])
+    original = first_revision.reading('track-1')
+    assert original.accepted
+    assert isclose(original.bias.estimate, 1.28, rel_tol=1e-12)
+    assert isclose(original.bias.variance, 1.44, rel_tol=1e-12)
+
+    revision = journal.edit([Measurement('ref-1', 2000, 'reference', 0.05)])
+    assert revision.reading('track-1').bias == original.bias
+    assert first_revision.reading('track-1').bias == original.bias
+    smoothed = smooth_states(revision)
+    assert isclose(smoothed[0].position, 0.12, abs_tol=1e-12)
+    assert smoothed[0].covariance.xx < first_revision.frames[0].posterior.covariance.xx
+
+    return {
+        'wild': {'accepted': wild.accepted, 'energy': wild.info.energy(),
+                 'bias': wild.bias.as_dict()},
+        'fault': {'accepted': fault.accepted, 'bias': fault.bias.as_dict()},
+        'readings': [journal.reading(frame.event.key).as_dict() for frame in revision.frames],
+        'smoothed_positions': [state.position for state in smoothed],
+        'revision_numbers': [item.number for item in journal.revisions],
+        'preserved_track_bias': original.bias.as_dict(),
+    }

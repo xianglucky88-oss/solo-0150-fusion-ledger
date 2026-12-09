@@ -15,6 +15,33 @@ revision = journal.edit([Measurement("sample", 1000, "distance", 1.2)])
 print(revision.latest.position, revision.latest.covariance)
 ```
 
+## 传感器零偏估计
+
+对整趟作业固定存在、可能持续偏高或偏低的待校准传感器，可在会话开始前登记零偏先验
+`b ~ N(estimate, variance)`（`variance` 为方差；也可用 `uncertainty=` 传标准差）。
+每个登记传感器拥有一个全程不变的标量零偏，先验彼此独立、且独立于初始轨迹；
+门限创新方差同时包含轨迹协方差、零偏方差与二者的互协方差。未采纳的读数不更新零偏。
+
+```python
+from fusionledger import Bias
+
+sensor = Sensor("track", 1, 0, 0.25, bias=Bias(0.0, 1.0))
+journal = Journal(initial, motion, [sensor,
+                  Sensor("reference", 1, 0, 0.01)])  # 免校准参考读数无 bias
+revision = journal.edit([Measurement("m1", 1000, "track", 2.0)])
+frame = revision.frames[0]
+print(frame.accepted, frame.bias.estimate, frame.bias.variance)
+record = journal.reading("m1")   # 采纳结论 + 当时零偏估计与不确定性
+print(record.accepted, record.bias.uncertainty)
+```
+
+也可在 `Journal(..., biases={"track": Bias(0.0, 1.0)})` 中按传感器名登记，
+或在首次 `edit` 前调用 `journal.register_bias("track", 0.0, 1.0)`。
+每个已发布 `Revision` 都是不可变快照：后续加入参考读数触发重放与平滑后，
+旧版本中某条读数的采纳结论和当时零偏估计仍可经 `revision.reading(key)` /
+`revision.frame(key)` 回查；`journal.revisions` 保留全部版本。
+未登记零偏的会话走原有二维滤波路径，数值结果与旧版完全一致。
+
 ## Linux 运行方式
 
 需要 Python 3.11.2，依赖均来自标准库。从仓库根目录运行以下命令，编译源码并运行全部示例。
@@ -43,5 +70,6 @@ docker run --rm --network none fusionledger
 | 区间预测 | `python3 -B -m examples forecast` | 方差扩大且版本未改变 |
 | 轨迹评分 | `python3 -B -m examples score` | 得到覆盖率和误差 |
 | 版本差异 | `python3 -B -m examples reconcile` | 列出移除和后续受影响的键 |
+| 零偏校准 | `python3 -B -m examples bias` | 登记先验、门限含零偏不确定性、读数回查与历史保留 |
 
 [项目规格](PROJECT_SPEC.md)
