@@ -1,6 +1,10 @@
 from math import isclose
 
-from fusionledger import Covariance, Journal, Measurement, Motion, Sensor, State
+from fusionledger import (
+    ABOVE, Confirmation, Covariance, Inspection, Journal, Measurement,
+    Motion, Sensor, State, admission_review, inspection_report,
+    still_uncrossed_probability,
+)
 from fusionledger.diagnostics import gate_counts
 from fusionledger.forecast import forecast as predict_bands
 from fusionledger.predict import predict as predict_state
@@ -104,3 +108,29 @@ def reconcile():
     assert compare_revisions(before,after) == ('early','late')
     assert journal.edit([late]) is after
     return {'changed': compare_revisions(before,after), 'active': after.frames[0].event.key}
+
+
+def inspection():
+    state,motion,_ = setup()
+    sensors = (Sensor('distance',1,0,0.25),Sensor('rate',0,1,0.1,1))
+    schedule = Inspection(line=2.0, direction=ABOVE, times=(1000,2000,3000))
+    journal = Journal(state,motion,sensors,inspection=schedule)
+    revision = journal.edit(
+        [Measurement('m1',1000,'distance',0.5),Measurement('m2',2000,'distance',1.4)],
+        confirmations=[Confirmation('patrol-1',1000,False)])
+    report = inspection_report(revision,motion)
+    first = [round(item.first_crossing_probability,6) for item in report]
+    survival = [round(item.survival_probability,6) for item in report]
+    assert isclose(sum(first)+survival[-1],1.0,rel_tol=1e-9)
+    assert report[0].confirmed is False and first[0] == 0.0
+    review = admission_review(revision,sensors,'m2')
+    assert review.accepted and review.expected_std > 0
+    corrected = journal.edit(confirmations=[Confirmation('patrol-1',1000,True)])
+    assert inspection_report(corrected,motion)[0].confirmed is True
+    try:
+        journal.edit(confirmations=[Confirmation('patrol-2',2000,False)])
+    except ValueError:
+        assert journal.current is corrected
+    return {'line': schedule.line, 'direction': schedule.direction,
+            'first_crossing': first, 'still_uncrossed': still_uncrossed_probability(revision,motion),
+            'admission': review.__dict__}

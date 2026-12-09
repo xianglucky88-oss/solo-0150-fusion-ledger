@@ -47,6 +47,10 @@
     {
       "workflow_id": "reconcile",
       "command": "python3 -B -m examples reconcile"
+    },
+    {
+      "workflow_id": "inspection",
+      "command": "python3 -B -m examples inspection"
     }
   ]
 }

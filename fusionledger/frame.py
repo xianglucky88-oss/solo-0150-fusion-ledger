@@ -10,3 +10,17 @@ class Frame:
     posterior: State
     info: Innovation
     accepted: bool
+    confirmation: object = None
+
+    @property
+    def time(self):
+        return self.event.time
+
+@dataclass(frozen=True)
+class ConfirmationFrame:
+    time: int
+    confirmation: object
+    predicted: State
+    posterior: State
+    retained: float
+    crossed: bool

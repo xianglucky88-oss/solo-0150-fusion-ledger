@@ -15,6 +15,35 @@ revision = journal.edit([Measurement("sample", 1000, "distance", 1.2)])
 print(revision.latest.position, revision.latest.covariance)
 ```
 
+### 警戒线巡检会话
+
+带巡检的会话在创建 `Journal` 时登记警戒线、越界方向（`ABOVE`/`BELOW`）和巡检时刻。
+巡检确认是累计陈述：`Confirmation(key, time, crossed)` 表示到该次巡检为止是否曾经越线。
+只有巡检时刻的位置严格落在越界侧才算越线，回到线内不会抹掉此前的越线历史。
+
+```python
+from fusionledger import ABOVE, Confirmation, Inspection, admission_review
+from fusionledger import inspection_report, still_uncrossed_probability
+
+schedule = Inspection(line=2.0, direction=ABOVE, times=(1000, 2000, 3000))
+journal = Journal(initial, motion, sensors, inspection=schedule)
+revision = journal.edit(
+    [Measurement("m1", 1000, "distance", 0.5)],
+    confirmations=[Confirmation("patrol-1", 1000, crossed=False)])
+
+# 每次巡检的“首次越线概率”和截至最后一次仍未越线的概率
+for outcome in inspection_report(revision, motion):
+    print(outcome.time, outcome.first_crossing_probability, outcome.survival_probability)
+print(still_uncrossed_probability(revision, motion))
+
+# 普通读数受理前的预计读数均值、标准差及采纳结论
+review = admission_review(revision, sensors, "m1")
+```
+
+确认可补录、更正（同 key 重新登记）或撤销（`withdraw=(key,)`）。
+修订后的累计确认若相互矛盾（已越线后又登记未越线），整次修订失败并保留已发布版本。
+不设巡检的会话继续按原方式使用，登记确认会被拒绝。
+
 ## Linux 运行方式
 
 需要 Python 3.11.2，依赖均来自标准库。从仓库根目录运行以下命令，编译源码并运行全部示例。
@@ -43,5 +72,6 @@ docker run --rm --network none fusionledger
 | 区间预测 | `python3 -B -m examples forecast` | 方差扩大且版本未改变 |
 | 轨迹评分 | `python3 -B -m examples score` | 得到覆盖率和误差 |
 | 版本差异 | `python3 -B -m examples reconcile` | 列出移除和后续受影响的键 |
+| 警戒线巡检 | `python3 -B -m examples inspection` | 给出各次巡检首次越线概率、未越线概率和受理前预测 |
 
 [项目规格](PROJECT_SPEC.md)

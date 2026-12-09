@@ -87,6 +87,18 @@
         "fusionledger/score.py",
         "fusionledger/diagnostics.py"
       ]
+    },
+    {
+      "id": "inspection",
+      "responsibility": "登记警戒线巡检与累计越线确认并计算首次越线概率",
+      "paths": [
+        "fusionledger/inspection.py",
+        "fusionledger/evidence.py",
+        "fusionledger/gaussian.py",
+        "fusionledger/confirm.py",
+        "fusionledger/crossings.py",
+        "fusionledger/review.py"
+      ]
     }
   ],
   "workflows": [
@@ -276,6 +288,25 @@
       "failure": "非法更新不改变版本",
       "tension": "事件文本无变化时其滤波证据也可能变化",
       "verification": "python3 -B -m examples reconcile"
+    },
+    {
+      "id": "inspection",
+      "name": "警戒线巡检",
+      "entry": "Journal(inspection) + inspection_report",
+      "module_ids": [
+        "inspection",
+        "state",
+        "revision",
+        "review"
+      ],
+      "steps": [
+        "登记警戒线、越界方向和巡检时刻并受理累计确认",
+        "给出各次巡检首次越线概率和截至末次仍未越线概率"
+      ],
+      "success": "给出各次巡检首次越线概率、未越线概率和受理前预测",
+      "failure": "累计确认相互矛盾时整次修订失败并保留已发布版本",
+      "tension": "只有巡检时刻严格落在越界侧才记越线，回到线内仍保留越线历史",
+      "verification": "python3 -B -m examples inspection"
     }
   ],
   "complexity": {

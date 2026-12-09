@@ -1,7 +1,8 @@
 from .backstep import backstep
+from .frame import Frame
 
 def smooth(revision):
-    frames = revision.frames
+    frames = tuple(frame for frame in revision.frames if isinstance(frame, Frame))
     if not frames:
         return ()
     output = [frames[-1].posterior]
