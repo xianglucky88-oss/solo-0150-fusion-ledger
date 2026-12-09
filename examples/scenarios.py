@@ -104,3 +104,80 @@ def reconcile():
     assert compare_revisions(before,after) == ('early','late')
     assert journal.edit([late]) is after
     return {'changed': compare_revisions(before,after), 'active': after.frames[0].event.key}
+
+
+def reflection():
+    """Reflective-area report: one real candidate plus uniform reflection decoys."""
+    from fusionledger.reflection import Candidate, ReflectionReport
+
+    _, motion, journal = setup()
+    report = ReflectionReport(
+        key='reflect-1', time=0, sensor='distance',
+        candidates=(
+            Candidate('near', 0.2, 2.0),
+            Candidate('mid', 2.0, 1.0),
+            Candidate('far', 4.5, 0.5),
+        ),
+        reflection_range=(-5.0, 5.0),
+    )
+    central = journal.accept_report(report)
+    assert central.status == 'accepted' and central.accepted
+    assert [v.id for v in central.verdicts] == ['near', 'mid', 'far']
+    assert central.verdict('far').accepted is False
+    assert central.verdict('near').accepted and central.verdict('mid').accepted
+    assert sum(central.weights) == 1.0
+    adopted = central.real_reading_distribution()
+    assert set(adopted) == {'near', 'mid'} and abs(sum(adopted.values()) - 1.0) < 1e-12
+    assert central.identity_distribution()['near'] > central.identity_distribution()['mid']
+
+    # The same report split into batches (and with reversed return order) must
+    # reproduce the centralized judgment exactly.
+    _, _, batched_journal = setup()
+    partitioned = batched_journal.accept_report(
+        ReflectionReport(
+            key='reflect-1', time=0, sensor='distance',
+            candidates=report.candidates, reflection_range=report.reflection_range,
+        ),
+        partition=[['near'], ['mid', 'far']],
+    )
+    assert partitioned == central
+    assert batched_journal.report_judgment('reflect-1') is partitioned
+
+    # Every candidate failing the ordinary gate makes the report rejected.
+    rejected_journal = setup()[2]
+    rejected = rejected_journal.accept_report(ReflectionReport(
+        key='reflect-bad', time=0, sensor='distance',
+        candidates=[Candidate('x', 40.0, 1.0), Candidate('y', 48.0, 1.0)],
+        reflection_range=(30.0, 60.0),
+    ))
+    assert rejected.status == 'rejected' and not rejected.accepted
+    assert rejected.real_reading_distribution() == {}
+
+    # The receipt judgment is frozen; a later adopted late reading supports a
+    # freshly recomputed judgment, and future interval mass uses Gaussian CDF.
+    ledger = setup()[2]
+    target = ReflectionReport(
+        key='reflect-later', time=2000, sensor='distance',
+        candidates=[Candidate('a', 2.0, 1.0), Candidate('b', 4.0, 1.0)],
+        reflection_range=(0.0, 10.0),
+    )
+    first = ledger.accept_report(target)
+    frozen = tuple(first.weights)
+    ledger.edit([Measurement('late-1500', 1500, 'distance', 6.0)])
+    assert tuple(ledger.report_judgment('reflect-later').weights) == frozen
+    supported = ledger.reassess_report('reflect-later')
+    assert tuple(supported.weights) != frozen
+    probability = ledger.future_interval_probability(5000, -20.0, 20.0)
+    assert 0.0 < probability < 1.0
+
+    return {
+        'status': central.status,
+        'candidate_probabilities': central.identity_distribution(),
+        'adopted_distribution': adopted,
+        'adoptions': {v.id: v.accepted for v in central.verdicts},
+        'position_means': {cid: dist.mean for cid, dist in central.position_distributions().items()},
+        'partition_invariant': partitioned == central,
+        'rejected_status': rejected.status,
+        'later_judgment_weights': supported.identity_distribution(),
+        'future_interval_probability': probability,
+    }

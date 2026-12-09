@@ -63,3 +63,25 @@
 ## 支持范围
 
 同刻按传感器优先级和事件键排序。编辑操作重放完整历史，验证通过后发布不可变版本。后向平滑用下一帧的预测与平滑状态求取固定区间轨迹，预测和评分以指定历史版本为输入。单进程单写入者，方差必须正定，极端数值可能拒绝，不用于位姿控制或安全决策。
+
+## 反光候选报告（新增）
+
+面向设备经过反光区域时一份报告携带多个候选位置的场景。实现位于 `fusionledger/reflection.py`（`candidates`、`candidate`、`report`、`reports`、`reflect`、`batch`、`batches`、`multi_candidate`、`reflection_report` 为同名再导出模块），并由 `Journal.accept_report` 受理。
+
+### 概率口径
+
+报告由 `ReflectionReport(key, time, sensor, candidates, reflection_range)` 描述；`Candidate(id, position, credibility)` 的可信度是结合候选位置与账本记录之前各身份为真的相对机会，归一化为先验。恰有一个候选是真实读数，对共享账本预测（`state_at(revision, time, motion)`）沿用 `assimilate` 的标量高斯创新、方差与普通平方门限；其余候选是反光区间 `[low, high]` 上的独立均匀抽取，密度为区间内 `1/width`、区间外 `0`。假设 `Z=i` 的证据为 `A_i = c_i · g_i · ∏_{j≠i} u_j`，在对数域做 one-hot 归一化。
+
+### 受理与查询契约
+
+- 多候选报告只作为一次联合推理受理，不拆成多条 `Measurement`；`Journal.accept_report(report, partition=...)` 返回 `ReportJudgment`，并在 `Journal.report_judgment(key)` 保留回执时的不可变判断（`ReportRecord`）。
+- `ReportJudgment.status` 为 `"accepted"`/`"rejected"`：仅当所有候选都未通过普通门限时报告拒绝；`verdicts` 按候选身份给出 `accepted`、`energy`、残差、后验位置分布等。
+- `identity_distribution()` 是全部候选上真实读数的后验概率；`real_reading_distribution()` 是在门限已采纳候选之间重归一化的分布；`position_distributions()` 给出各候选对应的高斯位置分布（采纳候选即普通卡尔曼后验）。
+- `Journal.reassess_report(key)`（别名 `supported_judgment` 等）以当前版本重算判断，体现后来已采纳读数（含迟到补写）的支持；回执快照不变。
+- `Journal.future_interval_probability(time, low, high)` 从指定/当前版本尖端按常速度模型传播，并用高斯 CDF 给出未来时刻落入位置区间的概率。
+- 只有一个候选的报告走原有 `Journal.edit([Measurement(...)])` 路径，发布同样的不可变版本与门控帧；普通读数受理方式不变。
+
+### 批次与顺序不变性
+
+`split_report(report, partition)` 把候选划分为互不相交的批次（`None` 单批、整数批数、或按候选 id/下标/对象/组的分组）；各批用同一版预测调用 `infer_batch`，只接触本批候选并返回带逐候选因子的 `BatchInference`；`aggregate_batches` 按原始候选下标规范化排序后合并。更换批次划分或回报顺序，`ReportJudgment` 与集中处理（`evaluate_report`/`run_batches`）逐字段相等。
+

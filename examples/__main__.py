@@ -13,6 +13,7 @@ WORKFLOWS = {
     "forecast": scenarios.forecast,
     "score": scenarios.score,
     "reconcile": scenarios.reconcile,
+    "reflection": scenarios.reflection,
 }
 
 

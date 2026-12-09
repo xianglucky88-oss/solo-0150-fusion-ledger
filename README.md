@@ -15,6 +15,47 @@ revision = journal.edit([Measurement("sample", 1000, "distance", 1.2)])
 print(revision.latest.position, revision.latest.covariance)
 ```
 
+## 反光候选报告（多候选联合推理）
+
+经过反光区域时，一份报告携带若干候选位置与各自的**初始可信度**（结合候选位置和账本记录之前，各候选身份为真的相对机会）。恰有一条候选是真实的普通定位读数，沿用同一套标量高斯观测口径与普通门限；其余候选在报告给出的反光区间内独立均匀出现。报告作为**一次**联合推理受理，不会被拆成多条测量。
+
+```python
+from fusionledger import Candidate, ReflectionReport
+
+report = ReflectionReport(
+    key="reflect-1", time=1000, sensor="distance",
+    candidates=[Candidate("true", 1.0, 2.0),
+                Candidate("glint-1", 3.4, 1.0),
+                Candidate("glint-2", 7.8, 1.0)],
+    reflection_range=(0.0, 10.0),          # 反光范围 [low, high]
+)
+judgment = journal.accept_report(report)   # 保留收到报告时的判断
+judgment.status                           # "accepted" | "rejected"（全部候选过门失败时拒绝）
+judgment.verdict("true").accepted         # 按候选身份查看普通门限采纳结论
+judgment.identity_distribution()          # 全部候选上的真实读数概率
+judgment.real_reading_distribution()      # 已采纳候选之间的概率分布
+judgment.position_distributions()         # 各候选对应的位置高斯分布
+journal.report_judgment("reflect-1")      # 回执时的不可变判断
+journal.reassess_report("reflect-1")     # 用后来已采纳读数重算的判断
+journal.future_interval_probability(5000, -20.0, 20.0)  # 未来时刻落入区间的概率
+```
+
+候选可分多个批次处理，各批使用同一版账本预测、只接触本批候选，汇总端合并各批推理回报；更换批次划分或回报顺序，结果与集中处理逐位一致：
+
+```python
+from fusionledger import split_report, infer_batch, aggregate_batches, state_at
+
+prediction = state_at(journal.current, report.time, journal._motion)  # 同一版历史在报告时刻的预测
+batches = split_report(report, [["true"], ["glint-1", "glint-2"]])
+returns = [infer_batch(b, prediction, journal._sensors["distance"],
+                       journal._motion, journal._threshold) for b in batches]
+merged = aggregate_batches(returns, revision_number=journal.current.number)
+central = journal.accept_report(report, partition=[["true"], ["glint-1", "glint-2"]])
+assert merged == central          # 换划分/回报顺序结果不变
+```
+
+只有一个候选的报告不进入联合模型，而按原有 `Journal.edit` 普通测量路径受理。运行内置演示：`python3 -B -m examples reflection`。
+
 ## Linux 运行方式
 
 需要 Python 3.11.2，依赖均来自标准库。从仓库根目录运行以下命令，编译源码并运行全部示例。
@@ -43,5 +84,6 @@ docker run --rm --network none fusionledger
 | 区间预测 | `python3 -B -m examples forecast` | 方差扩大且版本未改变 |
 | 轨迹评分 | `python3 -B -m examples score` | 得到覆盖率和误差 |
 | 版本差异 | `python3 -B -m examples reconcile` | 列出移除和后续受影响的键 |
+| 反光候选报告 | `python3 -B -m examples reflection` | 批次划分不变性、采纳分布与拒绝结论 |
 
 [项目规格](PROJECT_SPEC.md)
