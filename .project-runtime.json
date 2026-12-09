@@ -6,7 +6,7 @@
     ".py"
   ],
   "testing": "deferred",
-  "build_command": "python3 -m compileall -q fusionledger examples",
+  "build_command": "python3 -m compileall -q fusionledger examples tests",
   "workflow_checks": [
     {
       "workflow_id": "predict",
@@ -47,6 +47,22 @@
     {
       "workflow_id": "reconcile",
       "command": "python3 -B -m examples reconcile"
+    },
+    {
+      "workflow_id": "handover",
+      "command": "python3 -B -m examples handover"
+    },
+    {
+      "workflow_id": "scheduled",
+      "command": "python3 -B -m examples scheduled"
+    },
+    {
+      "workflow_id": "segmented",
+      "command": "python3 -B -m examples segmented"
+    },
+    {
+      "workflow_id": "reset_tests",
+      "command": "python3 -B -m tests.test_resets"
     }
   ]
 }

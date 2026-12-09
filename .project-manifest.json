@@ -39,7 +39,7 @@
     },
     {
       "id": "catalog",
-      "responsibility": "描述测量模型和观测次序",
+      "responsibility": "描述测量模型、复位事件和观测次序",
       "paths": [
         "fusionledger/sensor.py",
         "fusionledger/event.py",
@@ -59,11 +59,19 @@
       ]
     },
     {
+      "id": "reset",
+      "responsibility": "应用交接速度复位并在平滑中跨越复位边界",
+      "paths": [
+        "fusionledger/reset.py"
+      ]
+    },
+    {
       "id": "revision",
-      "responsibility": "整理修订、重放并发布版本",
+      "responsibility": "整理修订、重放、分段回放并发布版本",
       "paths": [
         "fusionledger/ledger_edit.py",
         "fusionledger/replay.py",
+        "fusionledger/segment.py",
         "fusionledger/journal.py",
         "fusionledger/revision.py",
         "fusionledger/reconciliation.py"
@@ -80,12 +88,13 @@
     },
     {
       "id": "review",
-      "responsibility": "输出可信区间、评分和事件门控统计",
+      "responsibility": "输出可信区间、评分、事件门控统计与工程师查询",
       "paths": [
         "fusionledger/interval.py",
         "fusionledger/forecast.py",
         "fusionledger/score.py",
-        "fusionledger/diagnostics.py"
+        "fusionledger/diagnostics.py",
+        "fusionledger/query.py"
       ]
     }
   ],
@@ -276,6 +285,62 @@
       "failure": "非法更新不改变版本",
       "tension": "事件文本无变化时其滤波证据也可能变化",
       "verification": "python3 -B -m examples reconcile"
+    },
+    {
+      "id": "handover",
+      "name": "交接速度复位",
+      "entry": "Journal.edit + Reset",
+      "module_ids": [
+        "catalog",
+        "reset",
+        "revision",
+        "smoothing"
+      ],
+      "steps": [
+        "传播到复位时刻后保持位置连续并替换速度边缘分布",
+        "同刻读数在复位之后处理，平滑跨越边界只回传位置信息"
+      ],
+      "success": "位置连续且速度替换为登记值与正标准差描述的独立正态分布",
+      "failure": "同刻重复复位或非正标准差拒绝",
+      "tension": "后段读数仍可修正复位前历史，但复位后的速度不反向泄漏",
+      "verification": "python3 -B -m examples handover"
+    },
+    {
+      "id": "scheduled",
+      "name": "排定复位预测",
+      "entry": "Revision.schedule + forecast",
+      "module_ids": [
+        "reset",
+        "revision",
+        "review"
+      ],
+      "steps": [
+        "晚于末次读数的复位进入计划且不推进观测尖端",
+        "预测在跨越复位时刻时应用已排定复位"
+      ],
+      "success": "预测纳入截至所查时刻已排定的复位，即使复位晚于末次读数",
+      "failure": "早于尖端的预测拒绝",
+      "tension": "计划中的复位既是已登记事实，又尚未改变当前观测尖端",
+      "verification": "python3 -B -m examples scheduled"
+    },
+    {
+      "id": "segmented",
+      "name": "分段回放",
+      "entry": "replay_segment + Journal.ingest",
+      "module_ids": [
+        "reset",
+        "revision",
+        "smoothing",
+        "review"
+      ],
+      "steps": [
+        "各作业只读本段原始记录并回报边界状态与帧",
+        "总账端校验边界连续后拼接为一个不可变版本"
+      ],
+      "success": "无论复位落在段内还是交接边界，轨迹、回看和预测都与集中回放一致",
+      "failure": "不连续的分段回报拒绝",
+      "tension": "作业之间不共享原始记录，却必须复现单一版本的推理结果",
+      "verification": "python3 -B -m examples segmented"
     }
   ],
   "complexity": {
@@ -283,11 +348,12 @@
       "维护状态、时间与正定协方差",
       "固定二维矩阵运算和协方差求解",
       "按实际时间传播状态和过程噪声",
-      "描述测量模型和观测次序",
+      "描述测量模型、复位事件和观测次序",
       "计算创新并根据门限更新后验",
-      "整理修订、重放并发布版本",
+      "应用速度复位并在平滑中跨越复位边界",
+      "整理修订、重放、分段回放并发布版本",
       "反向校准与折叠同时间戳轨迹",
-      "输出可信区间、评分和事件门控统计"
+      "输出可信区间、评分、事件门控统计与工程师查询"
     ]
   }
 }

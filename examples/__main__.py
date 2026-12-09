@@ -13,6 +13,9 @@ WORKFLOWS = {
     "forecast": scenarios.forecast,
     "score": scenarios.score,
     "reconcile": scenarios.reconcile,
+    "handover": scenarios.handover,
+    "scheduled": scenarios.scheduled,
+    "segmented": scenarios.segmented,
 }
 
 
